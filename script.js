@@ -1,5 +1,5 @@
 // Replace with the NEW deployment URL of Code.gs.
-const API_URL = "PASTE_NEW_APPS_SCRIPT_EXEC_URL";
+const API_URL = "https://script.google.com/macros/s/AKfycbxIOwVBqpQiKN_m1IPEocnE_EtvAa4qeqZYT2LYLLuchuG0kPkH-bjQuXzgAvMTM0Ej/exec";
 const $=id=>document.getElementById(id);
 let token="";
 async function api(action,extra={}){
