@@ -52,7 +52,7 @@ let allCardsData = [];
 // RENDER CARDS
 // =========================================
 
-function renderCards(dataObj) {
+function renderCards(dataObj, onlyPid = null) {
 
   // =========================================
   // COLUMN DISPLAY SE HATANE KE LIYE
@@ -106,7 +106,8 @@ Object.keys(grouped).forEach(id => {
 
   const rows = grouped[id];
   const firstRow = rows[0];
-  
+  const cardPosition = Object.keys(grouped).indexOf(id) + 1;
+
   // Comun Sheet W Column - Card Privacy
   // W = Column 23 (1-based)
   // JSON object mein key header ke naam par depend karegi
@@ -160,6 +161,9 @@ function hideCardData(value) {
     firstRow
   });
 
+  // सभी कार्डों का data memory में रखें, लेकिन HTML केवल चुने हुए कार्ड का बनाएँ।
+  if (onlyPid !== null && String(id) !== String(onlyPid)) return;
+  srNo = cardPosition;
 
   // =========================================
   // PHOTO PRIVACY - Pub-Ph
@@ -454,6 +458,23 @@ const cardHeader = `
 
   
 // =========================================
+// ACCOUNT OWNER CONTROLS
+// =========================================
+const safePid = encodeURIComponent(String(id)).replace(/'/g, "%27");
+const accountControls = `
+  <div class="account-control-section">
+    <div class="account-control-title">अकाउंट सेटिंग (अपने PID और पासवर्ड से)</div>
+    <div class="account-control-buttons">
+      <button type="button" class="account-control-btn" onclick="changeAccountPrivacy('${safePid}','Pub-Web')">वेबसाइट: ${webPrivacy === "yes" ? "Public" : "Non-Public"} · बदलें</button>
+      <button type="button" class="account-control-btn" onclick="changeAccountPrivacy('${safePid}','Pub-Mo')">मोबाइल: ${mobilePrivacy === "yes" ? "Public" : "Non-Public"} · बदलें</button>
+      <button type="button" class="account-control-btn" onclick="changeAccountPrivacy('${safePid}','Pub-Ph')">फोटो: ${photoPrivacy === "yes" ? "Public" : "Non-Public"} · बदलें</button>
+      <button type="button" class="account-control-btn account-delete-btn" onclick="deleteOwnAccount('${safePid}')">Delete Account</button>
+    </div>
+    <div class="account-control-note">बदलाव के लिए उसी अकाउंट का पासवर्ड आवश्यक है।</div>
+  </div>
+`;
+
+// =========================================
 // COMPLETE CARD + DISCLAIMER
 // =========================================
 
@@ -477,6 +498,8 @@ allHTML += `
 
     ${printControls}
 
+    ${accountControls}
+
   </div>
 `;
 
@@ -487,14 +510,27 @@ allHTML += `
 
 
 // =========================================
-// DOM केवल एक बार UPDATE
+// DOM UPDATE: सामान्य लोड में सभी कार्ड; account update में केवल संबंधित कार्ड।
 // =========================================
 
-container.innerHTML = allHTML;
+if (onlyPid !== null) {
+  const oldCard = document.getElementById(`card-${onlyPid}`);
+  if (oldCard && allHTML) {
+    const oldDisplay = oldCard.style.display;
+    oldCard.outerHTML = allHTML;
 
-// Filters
-createFilterOptions();
-applyFilters();
+    const newCard = document.getElementById(`card-${onlyPid}`);
+    if (newCard && oldDisplay === "none") newCard.style.display = "none";
+  }
+
+  // मौजूदा search/filter चयन सुरक्षित रखते हुए केवल visibility फिर लागू करें।
+  applyFilters();
+  filterCards();
+} else {
+  container.innerHTML = allHTML;
+  createFilterOptions();
+  applyFilters();
+}
 }
 
 
@@ -1078,3 +1114,140 @@ function formatPrivateData(row) {
 
 
 
+
+
+// =========================================
+// केवल संबंधित कार्ड पर Loader दिखाएँ / हटाएँ
+// =========================================
+function showSingleCardLoader(pid, message = "कृपया प्रतीक्षा करें...") {
+  const card = document.getElementById(`card-${pid}`);
+  if (!card) return;
+
+  // एक कार्ड पर एक ही loader रखें
+  hideSingleCardLoader(pid);
+
+  if (getComputedStyle(card).position === "static") {
+    card.dataset.previousPosition = "static";
+    card.style.position = "relative";
+  }
+
+  const overlay = document.createElement("div");
+  overlay.className = "single-card-loader-overlay";
+  overlay.setAttribute("role", "status");
+  overlay.setAttribute("aria-live", "polite");
+  overlay.innerHTML = `
+    <div class="single-card-loader-box">
+      <span class="single-card-spinner" aria-hidden="true"></span>
+      <span class="single-card-loader-text"></span>
+    </div>`;
+  overlay.querySelector(".single-card-loader-text").textContent = message;
+  card.appendChild(overlay);
+  card.setAttribute("aria-busy", "true");
+}
+
+function hideSingleCardLoader(pid) {
+  const card = document.getElementById(`card-${pid}`);
+  if (!card) return;
+  const overlay = card.querySelector(":scope > .single-card-loader-overlay");
+  if (overlay) overlay.remove();
+  card.removeAttribute("aria-busy");
+  if (card.dataset.previousPosition === "static") {
+    card.style.position = "";
+    delete card.dataset.previousPosition;
+  }
+}
+
+// =========================================
+// केवल एक कार्ड का डेटा लेकर उसी कार्ड को अपडेट करें
+// =========================================
+async function refreshSingleCard(pid) {
+  const response = await fetch(API_URL);
+  if (!response.ok) throw new Error("मुख्य डेटा सर्वर से नहीं मिला।");
+  const data = await response.json();
+
+  // दूसरी Spreadsheet से privacy values लेकर संबंधित PID में मिलाएँ।
+  try {
+    const privacyResponse = await fetch(API_URL + "?action=getPrivacy");
+    if (privacyResponse.ok) {
+      const privacyResult = await privacyResponse.json();
+      if (privacyResult && privacyResult.success && Array.isArray(privacyResult.json)) {
+        const privacyByPid = {};
+        privacyResult.json.forEach(item => {
+          privacyByPid[String(item.PID || "").trim()] = item;
+        });
+        data.json.forEach(row => {
+          const privacy = privacyByPid[String(row.PID || "").trim()];
+          if (privacy) {
+            row["Pub-Web"] = privacy["Pub-Web"];
+            row["Pub-Mo"] = privacy["Pub-Mo"];
+            row["Pub-Ph"] = privacy["Pub-Ph"];
+          }
+        });
+      }
+    }
+  } catch (error) {
+    console.warn("Privacy data refresh नहीं हुआ।", error);
+  }
+
+  renderCards(data, String(pid));
+}
+
+// =========================================
+// USER ACCOUNT ACTIONS
+// =========================================
+async function changeAccountPrivacy(encodedPid, field) {
+  const pid = decodeURIComponent(encodedPid);
+  const labels = { "Pub-Web": "वेबसाइट", "Pub-Mo": "मोबाइल", "Pub-Ph": "फोटो" };
+  if (!Object.prototype.hasOwnProperty.call(labels, field)) return;
+  const password = prompt("इस अकाउंट का पासवर्ड दर्ज करें:");
+  if (password === null) return;
+  if (!password.trim()) { alert("पासवर्ड खाली नहीं हो सकता।"); return; }
+
+  const account = allCardsData.find(item => String(item.id) === String(pid));
+  const current = String(account?.firstRow?.[field] || "no").trim().toLowerCase();
+  const nextValue = current === "yes" ? "no" : "yes";
+  const nextLabel = nextValue === "yes" ? "Public" : "Non-Public";
+  if (!confirm(`${labels[field]} को ${nextLabel} करना चाहते हैं?`)) return;
+
+  showSingleCardLoader(pid, `${labels[field]} की सेटिंग अपडेट हो रही है...`);
+  try {
+    const result = await sendAccountAction({ action: "updatePrivacy", pid, password, field, value: nextValue });
+    if (!result || !result.success) throw new Error(result?.message || "बदलाव नहीं हुआ।");
+    await refreshSingleCard(pid);
+    alert(`${labels[field]} की सेटिंग ${nextLabel} कर दी गई है।`);
+  } catch (error) {
+    console.error("Privacy update error:", error);
+    alert(error.message || "सेटिंग अपडेट नहीं हो सकी। कृपया पुनः प्रयास करें।");
+  } finally {
+    hideSingleCardLoader(pid);
+  }
+}
+
+async function deleteOwnAccount(encodedPid) {
+  const pid = decodeURIComponent(encodedPid);
+  const password = prompt("अपना अकाउंट डिलीट करने के लिए पासवर्ड दर्ज करें:");
+  if (password === null) return;
+  if (!password.trim()) { alert("पासवर्ड खाली नहीं हो सकता।"); return; }
+  const confirmed = confirm(
+    "क्या आप अपना अकाउंट डिलीट करना चाहते हैं?\n\nइससे दूसरी Google Sheet की login और data शीट से इस PID के सभी रिकॉर्ड हटेंगे। मूल Comun शीट और वेबसाइट का कार्ड नहीं हटेगा। यह कार्रवाई वापस नहीं की जा सकेगी।"
+  );
+  if (!confirmed) return;
+
+  showSingleCardLoader(pid, "अकाउंट डिलीट हो रहा है...");
+  try {
+    const result = await sendAccountAction({ action: "deleteAccount", pid, password });
+    if (!result || !result.success) throw new Error(result?.message || "अकाउंट डिलीट नहीं हुआ।");
+    // मूल Comun कार्ड को हटाए बिना केवल इसी कार्ड के account controls को स्थिति संदेश से बदलें।
+    const card = document.getElementById(`card-${pid}`);
+    const controls = card ? card.querySelector(".account-control-section") : null;
+    if (controls) {
+      controls.innerHTML = '<div class="account-control-title">अकाउंट हटाया जा चुका है</div><div class="account-control-note">इस PID का रिकॉर्ड दूसरी Google Sheet से हटा दिया गया है। मूल परिवार कार्ड बना रहेगा।</div>';
+    }
+    alert("दूसरी Google Sheet की login और data शीट से आपका अकाउंट रिकॉर्ड हटा दिया गया है। मूल Comun शीट का कार्ड बना रहेगा।");
+  } catch (error) {
+    console.error("Account delete error:", error);
+    alert(error.message || "अकाउंट डिलीट नहीं हो सका। कृपया पुनः प्रयास करें।");
+  } finally {
+    hideSingleCardLoader(pid);
+  }
+}
