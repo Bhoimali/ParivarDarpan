@@ -1,5 +1,5 @@
 // मौजूदा Google Apps Script Web App URL — इसे वही रखें
-const API_URL = "https://script.google.com/macros/s/AKfycbyFjxoPvsddykhEJUTrIhW8B-zyshBqKzEr_yG9ESUJGgej0LnOVc4jyGnTsqciGrCc/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbxYAvQ7hJu7rPbvS-iJ9sgn5Gyn2BS42KtlIt6mwh7-DPOrHPj8u-SBBmPRjLfsXrj5ng/exec";
 
 async function loadData() {
   const container = document.getElementById("cardContainer");
